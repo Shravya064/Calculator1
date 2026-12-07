@@ -1,48 +1,61 @@
 pipeline {
-agent any
-tools {
-jdk &#39;JDK 25&#39;
-maven &#39;Maven-3.10&#39;
-}
-stages {
-stage(&#39;SCM Synchronization&#39;) {
-steps {
-echo &#39;Fetching source code from GitHub&#39;
-checkout scm
-}
-}
-stage(&#39;Static Verification&#39;) {
-steps {
-echo &#39;Validating Maven project&#39;
-bat &#39;mvn validate&#39;
-}
-}
-stage(&#39;Compilation &amp; Automated Testing&#39;) {
-steps {
-echo &#39;Compiling and executing JUnit tests&#39;
-bat &#39;mvn clean package&#39;
-}
-post {
-always {
-junit &#39;**/target/surefire-reports/*.xml&#39;
-}
-}
-}
-stage(&#39;SonarQube Analysis&#39;) {
-steps {
-echo &#39;Starting SonarQube analysis&#39;
-withSonarQubeEnv(&#39;SonarQube-Local&#39;) {
-bat &#39;mvn sonar:sonar&#39;
-}
-}
-}
-}
-post {
-success {
-echo &#39;Build and SonarQube analysis completed!&#39;
-}
-failure {
-echo &#39;Pipeline failed. Check Console Output.&#39;
-}
-}
+    agent any
+
+    environment {
+        DOCKER_IMAGE = 'Shravya064/jenkins-java-app'
+        DOCKER_CREDENTIALS = 'dockerhub-credentials'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/rashmi-mohan/sonar.git'
+            }
+        }
+
+        stage('Build Application') {
+            steps {
+                bat 'mvn clean package'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    docker.build("${DOCKER_IMAGE}:${BUILD_NUMBER}")
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                script {
+                    docker.withRegistry(
+                        'https://index.docker.io/v1/',
+                        DOCKER_CREDENTIALS
+                    ) {
+                        docker.image(
+                            "${DOCKER_IMAGE}:${BUILD_NUMBER}"
+                        ).push()
+
+                        docker.image(
+                            "${DOCKER_IMAGE}:${BUILD_NUMBER}"
+                        ).push('latest')
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Docker image successfully pushed to Docker Hub!'
+        }
+
+        failure {
+            echo 'Pipeline execution failed!'
+        }
+    }
 }
